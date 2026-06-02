@@ -21,41 +21,40 @@ class ChatController extends Controller
             'message' => 'required|string|max:1000',
         ]);
 
-        $message  = trim($request->input('message'));
-        $apiKey   = env('GEMINI_API_KEY');
+        $message = trim($request->input('message'));
+        $apiKey  = env('OPENROUTER_API_KEY');
 
         if (!$apiKey) {
-            return response()->json(['reply' => 'Missing GEMINI_API_KEY in .env file.'], 500);
+            return response()->json(['reply' => 'Missing OPENROUTER_API_KEY in .env file.'], 500);
         }
 
         $prompt = $this->buildPrompt($message);
 
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
-
         try {
             $response = Http::timeout(30)
                 ->withoutVerifying()
-                ->post($url, [
-                    'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $prompt]
-                            ]
-                        ]
+                ->withHeaders([
+                    'Authorization'           => 'Bearer ' . $apiKey,
+                    'Content-Type'            => 'application/json',
+                    'HTTP-Referer'            => config('app.url'),
+                    'X-Title'                => config('app.name'),
+                ])
+                ->post('https://openrouter.ai/api/v1/chat/completions', [
+                    'model'    => 'openai/gpt-4o-mini',
+                    'messages' => [
+                        ['role' => 'user', 'content' => $prompt],
                     ],
-                    'generationConfig' => [
-                        'temperature'     => 0.7,
-                        'maxOutputTokens' => 500,
-                    ]
+                    'temperature' => 0.7,
+                    'max_tokens'  => 500,
                 ]);
 
         } catch (\Throwable $e) {
-            Log::error('Gemini request exception', ['error' => $e->getMessage()]);
+            Log::error('OpenRouter request exception', ['error' => $e->getMessage()]);
             return response()->json(['reply' => 'Chat service unavailable: ' . $e->getMessage()], 503);
         }
 
         if ($response->failed()) {
-            Log::error('Gemini API failed', [
+            Log::error('OpenRouter API failed', [
                 'status' => $response->status(),
                 'body'   => $response->body(),
             ]);
@@ -64,10 +63,10 @@ class ChatController extends Controller
             ], 500);
         }
 
-        $answer = data_get($response->json(), 'candidates.0.content.parts.0.text');
+        $answer = data_get($response->json(), 'choices.0.message.content');
 
         if (!$answer) {
-            Log::error('Empty Gemini response', ['response' => $response->json()]);
+            Log::error('Empty OpenRouter response', ['response' => $response->json()]);
             return response()->json(['reply' => 'AI returned an empty response.'], 500);
         }
 
